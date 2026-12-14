@@ -274,7 +274,15 @@ function upsertEnvFile(
 
   for (const [key, rawVal] of Object.entries(entries)) {
     const resolved = vault.resolve(rawVal);
-    const formatted = `${key}=${resolved}`;
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)) throw new Error('Invalid environment key');
+    if (/[\r\n]/.test(resolved)) throw new Error('Multiline environment values require manual setup');
+    let value = resolved;
+    if (/[#\s'"]/.test(value)) {
+      if (!value.includes("'")) value = "'" + value + "'";
+      else if (!value.includes('"') && !value.includes('\\')) value = '"' + value + '"';
+      else throw new Error('Mixed quotes in environment values require manual setup');
+    }
+    const formatted = `${key}=${value}`;
     const idx = lines.findIndex((l) => l.startsWith(`${key}=`));
     if (idx >= 0) {
       lines[idx] = formatted;
