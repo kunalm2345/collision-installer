@@ -64,11 +64,24 @@ export async function connectMcpServer(
     await client.connect(transport);
   }
 
-  const listed = await client.listTools().catch(async (error) => {
+  const discovered: Awaited<ReturnType<typeof client.listTools>>['tools'] = [];
+  const cursors = new Set<string>();
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await client.listTools({ cursor });
+      discovered.push(...page.tools);
+      cursor = page.nextCursor;
+      if (cursor) {
+        if (cursors.has(cursor)) throw new Error('MCP tool discovery repeated a cursor');
+        cursors.add(cursor);
+      }
+    } while (cursor);
+  } catch (error) {
     await client.close().catch(() => {});
     throw error;
-  });
-  const tools: ConnectedMcpTool[] = listed.tools.map((tool) => ({
+  }
+  const tools: ConnectedMcpTool[] = discovered.map((tool) => ({
     serverId: server.id,
     name: `mcp_${server.id}_${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_'),
     description: `[MCP:${server.name}] ${tool.description ?? tool.name}`,
