@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -217,6 +218,7 @@ describe('@collision/core task graph & skills', () => {
     let turn = 0;
     let seenModel = '';
     const requestBodies: string[] = [];
+    const promptHashes: unknown[] = [];
     const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
     const server = http.createServer((req, res) => {
       turn++;
@@ -225,6 +227,7 @@ describe('@collision/core task graph & skills', () => {
       req.on('end', () => {
         const rawBody = Buffer.concat(chunks).toString('utf8');
         requestBodies.push(rawBody);
+        promptHashes.push(req.headers['x-collision-prompt-hash']);
         try {
           const parsed = JSON.parse(rawBody) as { model?: string };
           if (parsed.model) seenModel = parsed.model;
@@ -338,7 +341,9 @@ describe('@collision/core task graph & skills', () => {
       expect(fs.readFileSync(path.join(dir, '.env.local'), 'utf8')).toContain('ACME_OK=1');
 
       // Verify the actual .env secret value NEVER reached the LLM on any turn
-      for (const body of requestBodies) {
+      for (const [index, body] of requestBodies.entries()) {
+        const system = JSON.parse(body).messages[0].content;
+        expect(createHash('sha256').update(system).digest('hex')).toBe(promptHashes[index]);
         expect(body).not.toContain('sk-ant-api03-supersecret1234567890abcd');
       }
 

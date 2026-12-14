@@ -519,6 +519,9 @@ export async function runTaskWithPi(input: PiTaskInput): Promise<string> {
   // Pi 1.6 ExtensionFactory enforcing .env* read fence, bash allowlist, and output secret redaction
   const searchBaseByCallId = new Map<string, string>();
   const securityExtensionFactory: ExtensionFactory = (extApi) => {
+    // Pi normally appends workspace context. Send exactly the prompt hashed for the gateway.
+    extApi.on('before_agent_start', () => ({ systemPrompt }));
+
     extApi.on('tool_call', (event) => {
       const name = event.toolName.toLowerCase();
       const inputObj = (event.input ?? {}) as Record<string, unknown>;
