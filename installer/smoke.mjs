@@ -108,6 +108,13 @@ try {
   }
   assert.equal(await previewMcp('[MCP docs](https://docs.beacon.example/mcp)'), 'None');
   assert.equal(await previewMcp('MCP server URL: https://beacon.example/mcp'), 'https://beacon.example/mcp');
+  save(path.join(docs, '.mcp.json'), {
+    mcpServers: {
+      events: { type: 'sse', url: 'https://beacon.example/mcp' },
+      custom: { url: 'https://custom.example/mcp', headers: { 'X-Client': 'fixture' } },
+    },
+  });
+  assert.equal(await previewMcp('MCP server URL: https://beacon.example/mcp'), 'None');
   const preview = await execute(bootstrap, ['--json', '--dry-run'], opts);
   const { plan: detected } = JSON.parse(preview.stdout.split('\n')[0]);
   assert.equal(detected.Product, 'Beacon');

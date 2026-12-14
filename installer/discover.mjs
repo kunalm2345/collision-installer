@@ -47,13 +47,29 @@ function https(value) {
   if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) return url;
 }
 
+function supportsPublicHttp(server) {
+  for (const transport of [server.type, server.transport]) {
+    if (transport === undefined) continue;
+    if (typeof transport !== 'string' || !/^(?:http|streamable[-_]?http)$/i.test(transport)) return false;
+  }
+  if (server.command || server.enabled === false || server.disabled === true) return false;
+  if (server.auth && server.auth !== 'none') return false;
+  if (server.oauth || server.bearer_token_env_var || server.bearerTokenEnvVar) return false;
+  const headers = [server.headers, server.http_headers, server.env_http_headers, server.httpHeaders];
+  return headers.every(value => !value || Object.keys(value).length === 0);
+}
+
 function discoverMcp(root, docs, product) {
   const candidates = new Map();
+  const unsupported = new Set();
   for (const file of ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json', '.codex/config.toml', 'mcp.json']) {
     const config = manifest(root, file);
     const servers = config.mcpServers ?? config.servers ?? config.mcp_servers ?? {};
     for (const [key, server] of Object.entries(servers)) {
-      if (https(server?.url)) candidates.set(server.url, key);
+      const url = https(server?.url);
+      if (!url) continue;
+      if (supportsPublicHttp(server)) candidates.set(url.href, key);
+      else unsupported.add(url.href);
     }
   }
   // Only accept explicit endpoint declarations. A link ending in /mcp can be a guide.
@@ -63,8 +79,10 @@ function discoverMcp(root, docs, product) {
     const url = https(value);
     if (!url || /^(?:docs?|developer|help)\./i.test(url.hostname)) continue;
     if (/\/(?:docs?|guides?|reference|sse)(?:\/|$)/i.test(url.pathname)) continue;
-    if (!candidates.has(value)) candidates.set(value, url.hostname);
+    if (!candidates.has(url.href)) candidates.set(url.href, url.hostname);
   }
+  // A documented URL alone cannot restore transport or authentication settings.
+  for (const url of unsupported) candidates.delete(url);
   const slug = product.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (candidates.size === 1) return candidates.keys().next().value;
   const matches = [...candidates].filter(([url, key]) =>
