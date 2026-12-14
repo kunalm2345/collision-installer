@@ -1,50 +1,70 @@
-# Collision Installer
+# Collision Installer · internal testing only
 
-A [Collision](https://github.com/kunalm2345/collision) agent that sets up branded install agents, OAuth and the Go LLM gateway.
+Use this repo to test the standalone CLI, Pi, Go gateway and browser sign-in with disposable projects. For a customer integration, use the [Collision authoring skill](https://github.com/kunalm2345/collision) in the product repository.
 
-Run it inside a devtool company's repository. The wizard reads package metadata, README and MCP docs, and project MCP configs. It suggests a product name, SDK, public MCP endpoint and a gateway origin based on the project homepage. It lists Markdown skills from skills/ and common agent directories, including nested SKILL.md files. Review the selection before publishing. The CLI includes the selected Markdown only.
+## Install from source
 
-Use ↑/↓ to move, Space to toggle skills or MCP, and E to edit a field. Enter saves an edit or creates the installer from the list. Esc backs out of an edit or cancels setup. Supply the public HTTPS origin if the project has no homepage. It creates a new `collision/` directory and stops if the directory already exists.
-
-## Try it from source
-
-Use Node 22.19+ and pnpm 10.34.5. From the repository root:
+Use Node.js 22.19 or newer, pnpm 10.34.5 and npm. The gateway and full smoke test also need Go 1.24 or newer. Start in the checkout containing `installer/bootstrap.mjs`. While [PR #1](https://github.com/kunalm2345/collision-installer/pull/1) is open, get it with `gh pr checkout 1` in the cloned repo.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-npm install --prefix dist
-node dist/bootstrap.mjs --dir /path/to/sdk
+npm install --prefix dist --no-audit --no-fund
 ```
 
-Preview detected settings and the task graph with `--dry-run`. Use `--headless --yes` to accept the detected settings and publishable skill selection. Explicit flags override discovery. For a scripted setup with only the specified MCP endpoint and built-in skills, run
+Each build recreates `dist/`. Repeat the npm install after rebuilding. Run the built entry point so it can find the bundled runtime and dependencies.
+
+## Exercise the wizard locally
+
+Use two throwaway directories. The first represents the product repo. The second represents a customer app. This example uses a placeholder domain and needs no provider account.
 
 ```sh
-node dist/bootstrap.mjs --headless --dir /path/to/sdk \
-  --name Beacon --sdk @beacon/js \
-  --gateway https://install.example.com --mcp https://example.com/mcp
+fixture=$(mktemp -d)
+mkdir -p "$fixture/sdk/skills" "$fixture/app"
+echo '{"name":"@beacon/js","productName":"Beacon","homepage":"https://beacon.example"}' > "$fixture/sdk/package.json"
+echo '# Example SDK setup' > "$fixture/sdk/skills/setup.md"
+echo '{"name":"example-app","private":true}' > "$fixture/app/package.json"
+node dist/bootstrap.mjs --dir "$fixture/sdk" --dry-run
+node dist/bootstrap.mjs --dir "$fixture/sdk"
 ```
 
-The default path uses local tasks. Add `--agent` to have Pi read the SDK repository and draft the product skill using read, find, grep and ls. Supply OPENAI_API_KEY or both COLLISION_GATEWAY_URL and COLLISION_GATEWAY_TOKEN for that step. Review the draft before publishing. Use `--json` to stream events.
+Check the SDK package, gateway origin and included files. Use ↑/↓ to move, E to edit, Space to toggle MCP or skills, Enter to save or generate, and Esc to go back or cancel. The wizard refuses to overwrite an existing `collision/` directory. Use a fresh fixture to repeat it.
 
-## What the company ships
+For a scripted run, replace the second command with the following. Supply `--mcp https://your-host.example/mcp` only for a public HTTP server you intend to test.
 
-- **collision/cli** is an independent npm package. Edit collision.config.json and the Markdown skills to set branding, models, install instructions, task dependencies and MCP servers. The npm package and binary names live in package.json.
-- **collision/gateway** is a Go service with a Dockerfile. Host it on the company's domain, connect a web client to its OIDC provider and supply the model API key. The service includes the approval page, callback and PKCE token endpoint. See the generated README for deployment steps.
-- **The end user** runs the company's package in a project. It shows the detected framework, matching skills, tasks and MCP editor targets before sign-in. Space toggles tasks and editors. Selecting a task includes its prerequisites. Enter starts the installation through the proxy. By default the tasks install, configure, verify and summarize. The configured MCP server is registered for Claude Code and detected Cursor, Codex and VS Code installations.
+```sh
+node dist/bootstrap.mjs --headless --dir "$fixture/sdk" \
+  --name Beacon --sdk @beacon/js --gateway https://install.beacon.example
+```
 
-## Test and package
+Explicit headless settings omit discovered extras by default. `--yes` accepts discovered values including repository skills and MCP. Review them with `--dry-run --json` first. The optional `--agent` step drafts instructions from the SDK repo using Pi. It requires `OPENAI_API_KEY` or both `COLLISION_GATEWAY_URL` and `COLLISION_GATEWAY_TOKEN`.
+
+## Configure and preview the generated CLI
+
+```sh
+output="$fixture/sdk/collision"
+npm install --prefix "$output/cli" --no-audit --no-fund
+node "$output/cli/install.mjs" --dir "$fixture/app" --dry-run
+```
+
+Inspect `cli/skills/product.md` and the copied skills. In `cli/collision.config.json`, check the SDK instructions, provider model, gateway URL, OAuth URLs and MCP servers. The configured gateway URL takes precedence over the environment fallback. A dry run shows the detected framework, matching skills and task order. The placeholder SDK and domain are for previews only.
+
+## Test with local providers
+
+Run these from the installer checkout after building. The smoke test uses temporary project and editor directories, installs both packages from local archives, and runs Pi through a compiled Go gateway with simulated model and MCP responses. It needs npm registry access. The Go tests use a local OIDC issuer for browser login logic.
 
 ```sh
 pnpm typecheck
 pnpm test
 (cd gateway && go test -race ./...)
 node installer/smoke.mjs
-npm pack ./dist
 ```
 
-Build first. The smoke test needs Go 1.24+ and npm registry access. It installs both tarballs in temporary projects, compiles the generated gateway, and exercises Pi against a local streaming model fixture. The Go login test uses a local OIDC issuer with signed ID tokens.
+## Optional staging sign-in
 
-To distribute the bootstrapper, choose the package and binary names in installer/build.mjs before building. The generated CLI bundles the local Collision runtime, so neither package depends on unpublished workspaces.
+1. Generate a fresh fixture using a real test SDK and the staging gateway’s HTTPS origin. Register a confidential web app with your OIDC provider. Enable authorization code flow with S256, the `openid` and `email` scopes, and verified email. Register `<origin>/oauth/callback`.
+2. Configure the generated gateway process using `gateway/.env.example` as a reference. Supply `COLLISION_OIDC_ISSUER`, `COLLISION_OIDC_CLIENT_ID`, `COLLISION_OIDC_CLIENT_SECRET`, a random `COLLISION_TOKEN_SECRET` of at least 32 bytes and `OPENAI_API_KEY` through the staging secret manager. Match the public origin, vendor ID and allowed model to the CLI. The CLI client ID is the vendor ID plus `-cli`.
+3. Run one gateway replica on port 8787 behind HTTPS. Forward `/oauth/*` and `/v1/*`, preserve cookies and query strings, and disable streaming response buffering. Follow the generated gateway instructions in `collision/README.md` for proxy settings. Check `/healthz`.
+4. Run `node "$output/cli/install.mjs" --dir "$fixture/app" --no-mcp-install` with the new fixture paths. Review the selected tasks and sign in with a staging account. Use a disposable user profile for editor registration tests because Cursor and Codex can write user-level settings.
 
-MIT
+Keep generated artifacts and npm tarballs local. The separate [Collision repo](https://github.com/kunalm2345/collision) is the starting point for authoring customer skills.
