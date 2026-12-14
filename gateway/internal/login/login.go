@@ -43,6 +43,7 @@ type request struct {
 type server struct {
 	cfg      config.Config
 	client   oauth2.Config
+	provider *oidc.Provider
 	verifier *oidc.IDTokenVerifier
 	guard    *antispam.Guard
 	mu       sync.Mutex
@@ -66,6 +67,7 @@ func New(ctx context.Context, cfg config.Config) (http.Handler, error) {
 			Endpoint: provider.Endpoint(), ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret,
 			RedirectURL: cfg.PublicURL + "/oauth/callback", Scopes: []string{oidc.ScopeOpenID, "email"},
 		},
+		provider: provider,
 		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		guard:    antispam.NewGuard(antispam.Options{BlockedEmailDomains: cfg.BlockedEmailDomains}),
 		pending:  make(map[string]request),
@@ -195,10 +197,22 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	id, err := s.verifier.Verify(ctx, raw)
 	var claims struct {
 		Email    string `json:"email"`
-		Verified bool   `json:"email_verified"`
+		Verified *bool  `json:"email_verified"`
 	}
-	if err != nil || id.Subject == "" || id.Nonce != item.nonce || id.Claims(&claims) != nil ||
-		!claims.Verified || claims.Email == "" || s.guard.CheckEmail(claims.Email) != nil {
+	if err != nil || id.Subject == "" || id.Nonce != item.nonce || id.Claims(&claims) != nil {
+		finish(w, r, item, "")
+		return
+	}
+	if claims.Email == "" || claims.Verified == nil {
+		info, err := s.provider.UserInfo(ctx, oauth2.StaticTokenSource(tokens))
+		if err != nil || info.Subject != id.Subject || !info.EmailVerified {
+			finish(w, r, item, "")
+			return
+		}
+		claims.Email = info.Email
+		claims.Verified = &info.EmailVerified
+	}
+	if !*claims.Verified || claims.Email == "" || s.guard.CheckEmail(claims.Email) != nil {
 		finish(w, r, item, "")
 		return
 	}

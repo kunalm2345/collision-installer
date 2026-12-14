@@ -39,18 +39,22 @@ func TestInstallerSignIn(t *testing.T) {
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"issuer": issuer.URL, "authorization_endpoint": issuer.URL + "/authorize",
-			"token_endpoint": issuer.URL + "/token", "jwks_uri": issuer.URL + "/keys",
+			"token_endpoint": issuer.URL + "/token", "jwks_uri": issuer.URL + "/keys", "userinfo_endpoint": issuer.URL + "/userinfo",
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey}}})
 	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"sub": "customer", "email": "user@example.com", "email_verified": true})
+	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		// Our test IdP returns the nonce it received at the authorization endpoint.
 		raw, err := jwt.Signed(signer).Claims(map[string]any{
 			"iss": issuer.URL, "aud": "web", "sub": "customer", "exp": time.Now().Add(time.Minute).Unix(),
-			"nonce": r.FormValue("code"), "email": "user@example.com", "email_verified": true,
+			"nonce": r.FormValue("code"),
 		}).Serialize()
 		if err != nil {
 			t.Error(err)
