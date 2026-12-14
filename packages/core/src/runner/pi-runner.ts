@@ -264,7 +264,11 @@ function upsertEnvFile(
     throw new Error('set_env_values only writes to .env* files');
   }
   const target = path.join(projectDir, safeName);
-  const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+  const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (stat && (!stat.isFile() || stat.nlink !== 1)) {
+    throw new Error('Expected an unlinked environment file');
+  }
+  const existing = stat ? fs.readFileSync(target, 'utf8') : '';
   const lines = existing ? existing.split(/\r?\n/) : [];
   const writtenKeys: string[] = [];
 
@@ -281,7 +285,7 @@ function upsertEnvFile(
   }
 
   const content = `${lines.filter((l, i, arr) => !(i === arr.length - 1 && l === '')).join('\n')}\n`;
-  fs.writeFileSync(target, content, 'utf8');
+  fs.writeFileSync(target, content, { mode: 0o600, flag: stat ? 'w' : 'wx' });
   return writtenKeys;
 }
 
