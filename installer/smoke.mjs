@@ -115,6 +115,9 @@ try {
   assert.equal(await previewMcp('MCP server: [Source](https://gitlab.com/beacon/mcp)'), 'None');
   assert.equal(await previewMcp('MCP_URL="https://beacon.example/mcp"'), 'https://beacon.example/mcp');
   assert.equal(await previewMcp('MCP URL: `https://beacon.example/mcp`.'), 'https://beacon.example/mcp');
+  assert.equal(await previewMcp('MCP URL: https://beacon.example/mcp_'), 'https://beacon.example/mcp_');
+  assert.equal(await previewMcp('MCP URL: https://beacon.example/mcp~'), 'https://beacon.example/mcp~');
+  assert.equal(await previewMcp('MCP URL: https://beacon.example/mcp.'), 'https://beacon.example/mcp');
   save(path.join(docs, '.mcp.json'), {
     mcpServers: {
       events: { type: 'sse', url: 'https://beacon.example/mcp' },

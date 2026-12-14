@@ -64,7 +64,7 @@ function declarationText(tokens) {
   return tokens.map(token => {
     if (token.type === 'link') return '<' + token.href + '>';
     // A code span ends before any following prose or punctuation.
-    if (token.type === 'codespan') return token.text + ' ';
+    if (token.type === 'codespan' && https(token.text)) return '<' + token.text + '>';
     if (token.type === 'strong' || token.type === 'em') return declarationText(token.tokens);
     return token.text ?? token.raw;
   }).join('');
@@ -79,13 +79,16 @@ function isRepositoryPage(url) {
 
 function declaredEndpoint(line) {
   if (line.length > 4096 || !/mcp/i.test(line)) return;
-  const text = declarationText(Lexer.lexInline(line.trim()));
+  // GFM shortens bare autolinks ending in valid path characters such as _ or ~.
+  const text = declarationText(Lexer.lexInline(line.trim(), { gfm: false }));
   const label = /^(?:[-*+]\s+)?mcp[ _-]+(?:server(?:[ _-]+(?:url|endpoint))?|url|endpoint)\s*[:=]\s*/i;
   const match = text.match(label);
   if (!match) return;
-  const value = text.slice(match[0].length).replace(/^["']/, '');
-  const target = value.match(/^<([^>]+)>/)?.[1] ?? value.match(/^([^\s"']+)/)?.[1];
-  return https(target);
+  const value = text.slice(match[0].length);
+  const wrapped = value.match(/^<([^>]+)>/) ?? value.match(/^"([^"]+)"/) ?? value.match(/^'([^']+)'/);
+  if (wrapped) return https(wrapped[1]);
+  const bare = value.split(/\s/, 1)[0].replace(/[.,;:!]+$/, '');
+  return https(bare);
 }
 
 function discoverMcp(root, docs, product) {
