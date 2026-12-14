@@ -41,6 +41,17 @@ describe('@collision/detect', () => {
     );
   });
 
+  it('inherits a workspace manager until a nested Git root', async () => {
+    const root = makeTempDir();
+    const app = path.join(root, 'packages', 'app');
+    fs.mkdirSync(app, { recursive: true });
+    fs.writeFileSync(path.join(app, 'package.json'), '{}');
+    fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), '');
+    expect((await detectProject(app)).packageManager).toBe('pnpm');
+    fs.mkdirSync(path.join(app, '.git'));
+    expect((await detectProject(app)).packageManager).toBe('npm');
+  });
+
   it('detects FastAPI with uv', async () => {
     const dir = makeTempDir();
     fs.writeFileSync(

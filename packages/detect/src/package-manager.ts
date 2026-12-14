@@ -9,21 +9,26 @@ export function detectPackageManager(
   const exists = (rel: string) => fs.existsSync(path.join(projectDir, rel));
 
   if (ecosystem === 'node' || exists('package.json')) {
-    if (exists('pnpm-lock.yaml')) return 'pnpm';
-    if (exists('bun.lockb') || exists('bun.lock')) return 'bun';
-    if (exists('yarn.lock')) return 'yarn';
-    if (exists('package-lock.json')) return 'npm';
-
-    try {
-      const pkg = JSON.parse(
-        fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'),
-      ) as { packageManager?: string };
-      if (pkg.packageManager?.startsWith('pnpm')) return 'pnpm';
-      if (pkg.packageManager?.startsWith('yarn')) return 'yarn';
-      if (pkg.packageManager?.startsWith('bun')) return 'bun';
-      if (pkg.packageManager?.startsWith('npm')) return 'npm';
-    } catch {
-      // ignore invalid package.json
+    let dir = path.resolve(projectDir);
+    while (true) {
+      const has = (name: string) => fs.existsSync(path.join(dir, name));
+      if (has('pnpm-lock.yaml')) return 'pnpm';
+      if (has('bun.lockb') || has('bun.lock')) return 'bun';
+      if (has('yarn.lock')) return 'yarn';
+      if (has('package-lock.json')) return 'npm';
+      if (has('package.json')) {
+        try {
+          const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+          const manager = pkg.packageManager?.split('@')[0];
+          if (['pnpm', 'yarn', 'bun', 'npm'].includes(manager)) return manager;
+        } catch {
+          // A malformed manifest can still be in a workspace with a lockfile.
+        }
+      }
+      if (has('pnpm-workspace.yaml')) return 'pnpm';
+      const parent = path.dirname(dir);
+      if (has('.git') || parent === dir) break;
+      dir = parent;
     }
     if (exists('package.json')) return 'npm';
   }
