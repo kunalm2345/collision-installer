@@ -1,6 +1,6 @@
 # Collision Installer · internal testing only
 
-Use this repo to test the standalone CLI, Pi, Go gateway and browser sign-in with disposable projects. For a customer integration, use the [Collision authoring skill](https://github.com/kunalm2345/collision) in the product repository.
+Use this repo to test the standalone CLI, Pi, Go gateway and browser sign-in with disposable projects. To build and ship your own installer agent, start with the [Collision template and setup guide](https://github.com/kunalm2345/collision#collision).
 
 ## Install from source
 
@@ -67,4 +67,4 @@ node installer/smoke.mjs
 3. Run one gateway replica on port 8787 behind HTTPS. Forward `/oauth/*` and `/v1/*`, preserve cookies and query strings, and disable streaming response buffering. Follow the generated gateway instructions in `collision/README.md` for proxy settings. Check `/healthz`.
 4. Run `node "$output/cli/install.mjs" --dir "$fixture/app" --no-mcp-install` with the new fixture paths. Review the selected tasks and sign in with a staging account. Use a disposable user profile for editor registration tests because Cursor and Codex can write user-level settings.
 
-Keep generated artifacts and npm tarballs local. The separate [Collision repo](https://github.com/kunalm2345/collision) is the starting point for authoring customer skills.
+Keep generated artifacts and npm tarballs local.
