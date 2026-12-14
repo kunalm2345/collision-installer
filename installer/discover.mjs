@@ -68,6 +68,13 @@ function declarationText(tokens) {
   }).join('');
 }
 
+function isRepositoryPage(url) {
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'gitlab.com' && url.pathname.startsWith('/api/')) return false;
+  return ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org', 'npmjs.com', 'pypi.org'].includes(host)
+    || url.pathname.endsWith('.git');
+}
+
 function declaredEndpoint(line) {
   if (line.length > 4096 || !/mcp/i.test(line)) return;
   const text = declarationText(Lexer.lexInline(line.trim()));
@@ -95,7 +102,7 @@ function discoverMcp(root, docs, product) {
   // Only accept explicit endpoint declarations. A link ending in /mcp can be a guide.
   for (const line of docs.split(/\r?\n/)) {
     const url = declaredEndpoint(line);
-    if (!url || /^(?:docs?|developer|help)\./i.test(url.hostname)) continue;
+    if (!url || isRepositoryPage(url) || /^(?:docs?|developer|help)\./i.test(url.hostname)) continue;
     if (/\/(?:docs?|guides?|reference|sse)(?:\/|$)/i.test(url.pathname)) continue;
     if (!candidates.has(url.href)) candidates.set(url.href, url.hostname);
   }
