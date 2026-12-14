@@ -149,7 +149,7 @@ func (s *Server) handleProxy(defaultProvider string) http.HandlerFunc {
 			return
 		}
 
-		release, err := s.guard.Acquire(clientIP(r), claims.UserID, claims.RunID, claims.MaxTurns)
+		release, err := s.guard.Acquire(clientIP(r), claims.UserID, claims.RunID, claims.MaxTurns, claims.Exp)
 		if err != nil {
 			status := http.StatusTooManyRequests
 			if errors.Is(err, antispam.ErrTurnBudget) {

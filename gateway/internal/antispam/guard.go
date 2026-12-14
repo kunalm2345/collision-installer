@@ -22,11 +22,16 @@ type bucket struct {
 	lastRefill time.Time
 }
 
+type runBudget struct {
+	turns   int
+	expires int64
+}
+
 type Guard struct {
 	mu                     sync.Mutex
 	ipBuckets              map[string]*bucket
 	userBuckets            map[string]*bucket
-	runTurns               map[string]int
+	runTurns               map[string]runBudget
 	userActive             map[string]int
 	ipRPM                  int
 	userRPM                int
@@ -65,7 +70,7 @@ func NewGuard(opts Options) *Guard {
 	return &Guard{
 		ipBuckets:              make(map[string]*bucket),
 		userBuckets:            make(map[string]*bucket),
-		runTurns:               make(map[string]int),
+		runTurns:               make(map[string]runBudget),
 		userActive:             make(map[string]int),
 		ipRPM:                  opts.IPRPM,
 		userRPM:                opts.UserRPM,
@@ -118,7 +123,7 @@ func (g *Guard) CheckPromptHash(hash string) error {
 
 // Acquire checks IP & user rate limits, concurrency, and per-run turn budget.
 // Caller must invoke the returned release function when the upstream request finishes.
-func (g *Guard) Acquire(ip, userID, runID string, maxTurns int) (func(), error) {
+func (g *Guard) Acquire(ip, userID, runID string, maxTurns int, expires int64) (func(), error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -137,11 +142,21 @@ func (g *Guard) Acquire(ip, userID, runID string, maxTurns int) (func(), error) 
 	if limit <= 0 {
 		limit = g.defaultMaxTurns
 	}
-	if g.runTurns[runID] >= limit {
+	budget, exists := g.runTurns[runID]
+	if !exists {
+		for key, entry := range g.runTurns {
+			if entry.expires < now.Unix() {
+				delete(g.runTurns, key)
+			}
+		}
+	}
+	if budget.turns >= limit {
 		return nil, ErrTurnBudget
 	}
 
-	g.runTurns[runID]++
+	budget.turns++
+	budget.expires = max(budget.expires, expires)
+	g.runTurns[runID] = budget
 	g.userActive[userID]++
 
 	released := false
@@ -154,6 +169,9 @@ func (g *Guard) Acquire(ip, userID, runID string, maxTurns int) (func(), error) 
 		released = true
 		if g.userActive[userID] > 0 {
 			g.userActive[userID]--
+			if g.userActive[userID] == 0 {
+				delete(g.userActive, userID)
+			}
 		}
 	}, nil
 }
