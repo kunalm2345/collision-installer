@@ -174,11 +174,11 @@ async function generate(project, settings, guide) {
   }
   return [
     'Created collision/ for ' + name,
-    'Gateway    collision/gateway · ' + gateway,
-    'Sign in    ' + gateway + '/oauth/authorize',
-    'Preview    cd collision/cli && npm install && node install.mjs --dry-run',
-    'Callback   ' + gateway + '/oauth/callback',
-    'Deploy     See collision/README.md',
+    'Gateway           collision/gateway · ' + gateway,
+    'OAuth endpoint    ' + gateway + '/oauth/authorize',
+    'Preview           cd collision/cli && npm install && node install.mjs --dry-run',
+    'Callback          ' + gateway + '/oauth/callback',
+    'Deploy            See collision/README.md',
   ].join('\n');
 }
 
