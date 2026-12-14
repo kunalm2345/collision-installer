@@ -63,6 +63,8 @@ function supportsPublicHttp(server) {
 function declarationText(tokens) {
   return tokens.map(token => {
     if (token.type === 'link') return '<' + token.href + '>';
+    // A code span ends before any following prose or punctuation.
+    if (token.type === 'codespan') return token.text + ' ';
     if (token.type === 'strong' || token.type === 'em') return declarationText(token.tokens);
     return token.text ?? token.raw;
   }).join('');
