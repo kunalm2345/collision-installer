@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { applyEdits, modify, parse as parseJson, type ParseError } from 'jsonc-parser';
 import { parse, stringify } from 'smol-toml';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -171,18 +172,11 @@ export function installMcpIntoEditors(
     if (!fs.existsSync(target.dir)) continue;
     if (!safeConfigPath(target.dir, target.file)) continue;
 
-    let current: Record<string, unknown> = {};
-    if (fs.existsSync(target.file)) {
-      try {
-        current = JSON.parse(fs.readFileSync(target.file, 'utf8')) as Record<
-          string,
-          unknown
-        >;
-      } catch {
-        throw new Error('Cannot merge invalid JSON in ' + target.file);
-      }
-    }
-
+    const original = fs.existsSync(target.file) ? fs.readFileSync(target.file, 'utf8') : '{}';
+    const errors: ParseError[] = [];
+    const current: unknown = parseJson(original, errors, { allowTrailingComma: true });
+    if (errors.length) throw new Error('Cannot merge invalid JSON in ' + target.file);
+    let content = original;
     if (!isRecord(current) || (target.key in current && !isRecord(current[target.key]))) {
       throw new Error('Invalid MCP settings in ' + target.file);
     }
@@ -199,13 +193,16 @@ export function installMcpIntoEditors(
             ? { type: 'http', url: s.url }
             : { url: s.url };
         }
+        const edits = modify(content, [target.key, s.id], bucket[s.id], {
+          formattingOptions: { insertSpaces: true, tabSize: 2 },
+        });
+        content = applyEdits(content, edits);
         changed = true;
       }
     }
 
     if (changed) {
-      current[target.key] = bucket;
-      fs.writeFileSync(target.file, `${JSON.stringify(current, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(target.file, content.trimEnd() + '\n', 'utf8');
     }
 
     results.push({
