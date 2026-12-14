@@ -113,6 +113,11 @@ export interface EditorMcpInstallResult {
   updated: boolean;
 }
 
+function safeConfigPath(directory: string, file: string): boolean {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  return !fs.lstatSync(directory).isSymbolicLink() && (!stat || (stat.isFile() && stat.nlink === 1));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -164,6 +169,7 @@ export function installMcpIntoEditors(
   const results: EditorMcpInstallResult[] = [];
   for (const target of targets) {
     if (!fs.existsSync(target.dir)) continue;
+    if (!safeConfigPath(target.dir, target.file)) continue;
 
     let current: Record<string, unknown> = {};
     if (fs.existsSync(target.file)) {
@@ -212,6 +218,7 @@ export function installMcpIntoEditors(
   const codex = process.env.CODEX_HOME || path.join(home, '.codex');
   if (fs.existsSync(codex)) {
     const configPath = path.join(codex, 'config.toml');
+    if (!safeConfigPath(codex, configPath)) return results;
     const original = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
     const existing = parse(original).mcp_servers ?? {};
     if (!isRecord(existing)) throw new Error('Invalid mcp_servers in ' + configPath);
