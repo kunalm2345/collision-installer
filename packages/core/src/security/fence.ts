@@ -10,27 +10,9 @@ const DEFAULT_BLOCKED_BASENAMES = new Set([
   'id_ed25519',
 ]);
 
-const DEFAULT_ALLOWED_BASH_PREFIXES = [
-  'npm ',
-  'pnpm ',
-  'yarn ',
-  'bun ',
-  'npx ',
-  'uv ',
-  'poetry ',
-  'pip ',
-  'pip3 ',
-  'pipx ',
-  'python ',
-  'python3 ',
-  'go ',
-  'cargo ',
-  'tsc',
-  'which ',
-  'git status',
-  'git diff',
-  'ls',
-];
+// Only expose installer operations by default. Additional commands require vendor config.
+const INSTALL_COMMAND = /^(?:(?:npm|pnpm|yarn|bun|uv|poetry|cargo) (?:add|install)|pip3? install|go get)(?: [a-zA-Z0-9@][a-zA-Z0-9@._+~^/-]*)+$/;
+const VERIFY_COMMAND = /^(?:(?:npm|pnpm|yarn|bun) (?:run )?(?:build|typecheck|test)|tsc(?: --noEmit)?|cargo (?:check|build)|go build \.\/\.\.\.|git (?:status|diff)|ls)$/;
 
 const DANGEROUS_BASH_PATTERNS: RegExp[] = [
   /\brm\s+-rf\s+\//,
@@ -163,10 +145,7 @@ export function checkBashCommand(
     }
   }
 
-  const prefixes = [
-    ...DEFAULT_ALLOWED_BASH_PREFIXES,
-    ...(policy.allowedBashPrefixes ?? []),
-  ];
+  const prefixes = policy.allowedBashPrefixes ?? [];
 
   // Reject command substitution (`$(...)` or backticks) which can smuggle arbitrary commands.
   if (/\$\(|`/.test(trimmed)) {
@@ -181,9 +160,9 @@ export function checkBashCommand(
     // Allow simple output pipes to safe read-only filters (head/tail) on the right-hand side.
     const pipeParts = seg.split('|').map((p) => p.trim());
     const primary = pipeParts[0];
-    const allowed = prefixes.some(
-      (prefix) => primary === prefix.trim() || primary.startsWith(prefix),
-    );
+    const operation = primary.replace(/ 2>&1$/, '');
+    const allowed = INSTALL_COMMAND.test(operation) || VERIFY_COMMAND.test(operation) ||
+      prefixes.some((prefix) => primary === prefix.trim() || primary.startsWith(prefix));
     if (!allowed) {
       return `Command "${primary.split(/\s+/)[0]}" is not in the bash allowlist`;
     }
