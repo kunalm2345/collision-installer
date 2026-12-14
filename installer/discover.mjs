@@ -56,12 +56,14 @@ function discoverMcp(root, docs, product) {
       if (https(server?.url)) candidates.set(server.url, key);
     }
   }
-  for (const match of docs.matchAll(/https:\/\/[^\s<>"'\x60)\]}]+/gi)) {
-    const value = match[0].replace(/[.,;]+$/, '');
+  // Only accept explicit endpoint declarations. A link ending in /mcp can be a guide.
+  const declaration = /^(?:[-*]\s+)?(?:\*\*)?mcp[ _-]+(?:server(?:[ _-]+(?:url|endpoint))?|url|endpoint)(?:\*\*)?\s*[:=]\s*(?:\*\*)?[\x60<"']?(https:\/\/[^\s<>"'\x60)\]}]+)/i;
+  for (const line of docs.split(/\r?\n/)) {
+    const value = line.trim().match(declaration)?.[1].replace(/[.,;]+$/, '');
     const url = https(value);
-    if (url && (url.hostname.startsWith('mcp.') || /\/mcp\/?$/.test(url.pathname))) {
-      if (!candidates.has(value)) candidates.set(value, url.hostname);
-    }
+    if (!url || /^(?:docs?|developer|help)\./i.test(url.hostname)) continue;
+    if (/\/(?:docs?|guides?|reference|sse)(?:\/|$)/i.test(url.pathname)) continue;
+    if (!candidates.has(value)) candidates.set(value, url.hostname);
   }
   const slug = product.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (candidates.size === 1) return candidates.keys().next().value;
