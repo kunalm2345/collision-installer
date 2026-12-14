@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Lexer } from 'marked';
 import { parse } from 'smol-toml';
 import { parse as parseJson } from 'jsonc-parser';
 
@@ -59,6 +60,25 @@ function supportsPublicHttp(server) {
   return headers.every(value => !value || Object.keys(value).length === 0);
 }
 
+function declarationText(tokens) {
+  return tokens.map(token => {
+    if (token.type === 'link') return '<' + token.href + '>';
+    if (token.type === 'strong' || token.type === 'em') return declarationText(token.tokens);
+    return token.text ?? token.raw;
+  }).join('');
+}
+
+function declaredEndpoint(line) {
+  if (line.length > 4096 || !/mcp/i.test(line)) return;
+  const text = declarationText(Lexer.lexInline(line.trim()));
+  const label = /^(?:[-*+]\s+)?mcp[ _-]+(?:server(?:[ _-]+(?:url|endpoint))?|url|endpoint)\s*[:=]\s*/i;
+  const match = text.match(label);
+  if (!match) return;
+  const value = text.slice(match[0].length);
+  const target = value.match(/^<([^>]+)>/)?.[1] ?? value.match(/^["']?([^\s"']+)/)?.[1];
+  return https(target);
+}
+
 function discoverMcp(root, docs, product) {
   const candidates = new Map();
   const unsupported = new Set();
@@ -73,10 +93,8 @@ function discoverMcp(root, docs, product) {
     }
   }
   // Only accept explicit endpoint declarations. A link ending in /mcp can be a guide.
-  const declaration = /^(?:[-*]\s+)?(?:\*\*)?mcp[ _-]+(?:server(?:[ _-]+(?:url|endpoint))?|url|endpoint)(?:\*\*)?\s*[:=]\s*(?:\*\*)?[\x60<"']?(https:\/\/[^\s<>"'\x60)\]}]+)/i;
   for (const line of docs.split(/\r?\n/)) {
-    const value = line.trim().match(declaration)?.[1].replace(/[.,;]+$/, '');
-    const url = https(value);
+    const url = declaredEndpoint(line);
     if (!url || /^(?:docs?|developer|help)\./i.test(url.hostname)) continue;
     if (/\/(?:docs?|guides?|reference|sse)(?:\/|$)/i.test(url.pathname)) continue;
     if (!candidates.has(url.href)) candidates.set(url.href, url.hostname);

@@ -2,9 +2,8 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-const { engines } = read('package.json');
+const { engines, dependencies } = read('package.json');
 const { version } = read('packages/cli/package.json');
-const dependencies = {};
 for (const name of ['detect', 'core', 'tui', 'cli']) {
   const manifest = read('packages/' + name + '/package.json');
   for (const [dep, range] of Object.entries(manifest.dependencies ?? {})) {

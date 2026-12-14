@@ -109,6 +109,8 @@ try {
   }
   assert.equal(await previewMcp('[MCP docs](https://docs.beacon.example/mcp)'), 'None');
   assert.equal(await previewMcp('MCP server URL: https://beacon.example/mcp'), 'https://beacon.example/mcp');
+  assert.equal(await previewMcp('**MCP server URL: https://beacon.example/mcp**'), 'https://beacon.example/mcp');
+  assert.equal(await previewMcp('MCP server URL: [Connect](https://beacon.example/mcp)'), 'https://beacon.example/mcp');
   save(path.join(docs, '.mcp.json'), {
     mcpServers: {
       events: { type: 'sse', url: 'https://beacon.example/mcp' },
