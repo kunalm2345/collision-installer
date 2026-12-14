@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"net/netip"
+	"os"
 	"time"
 
 	"github.com/kunalm2345/collision/gateway/internal/config"
@@ -27,9 +29,17 @@ func main() {
 		}
 		mux.Handle("/oauth/", handler)
 	}
+	var handler http.Handler = mux
+	if cidr := os.Getenv("COLLISION_TRUSTED_PROXY_CIDR"); cidr != "" {
+		trusted, err := netip.ParsePrefix(cidr)
+		if err != nil || trusted.Bits() == 0 {
+			log.Fatal("Set COLLISION_TRUSTED_PROXY_CIDR to the reverse proxy network")
+		}
+		handler = behindProxy(handler, trusted)
+	}
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
