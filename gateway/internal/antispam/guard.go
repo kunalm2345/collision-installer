@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	ErrExpired           = errors.New("run token expired")
 	ErrRateLimited       = errors.New("rate limit exceeded")
 	ErrTurnBudget        = errors.New("per-run turn budget exceeded")
 	ErrConcurrency       = errors.New("too many concurrent requests for user")
@@ -128,6 +129,9 @@ func (g *Guard) Acquire(ip, userID, runID string, maxTurns int, expires int64) (
 	defer g.mu.Unlock()
 
 	now := time.Now()
+	if expires < now.Unix() {
+		return nil, ErrExpired
+	}
 	if !consumeToken(g.ipBuckets, ip, g.ipRPM, now) {
 		return nil, ErrRateLimited
 	}

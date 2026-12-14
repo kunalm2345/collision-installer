@@ -156,7 +156,9 @@ func (s *Server) handleProxy(defaultProvider string) http.HandlerFunc {
 		release, err := s.guard.Acquire(clientIP(r), claims.UserID, claims.RunID, claims.MaxTurns, claims.Exp)
 		if err != nil {
 			status := http.StatusTooManyRequests
-			if errors.Is(err, antispam.ErrTurnBudget) {
+			if errors.Is(err, antispam.ErrExpired) {
+				status = http.StatusUnauthorized
+			} else if errors.Is(err, antispam.ErrTurnBudget) {
 				status = http.StatusPaymentRequired
 			}
 			writeError(w, status, err.Error())
