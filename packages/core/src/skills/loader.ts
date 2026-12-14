@@ -86,10 +86,13 @@ export class SkillRegistry {
           });
         }
       } else if (source.type === 'menu') {
-        const res = await fetch(source.menuUrl);
+        const menu = new URL(source.menuUrl);
+        if (menu.protocol !== 'https:') throw new Error('Skill menus require HTTPS');
+        const res = await fetch(menu, { redirect: 'error' });
         if (!res.ok) continue;
         const json = (await res.json()) as { skills?: SkillMenuEntry[] };
         for (const entry of json.skills ?? []) {
+          if (!URL.canParse(entry.url) || new URL(entry.url).origin !== menu.origin) continue;
           if (matchesProfile(entry.match, profile)) {
             const safeId = sanitizeSkillMetadata(entry.id, scanRemote);
             const safeDesc = sanitizeSkillMetadata(entry.description, scanRemote);
@@ -150,7 +153,8 @@ export class SkillRegistry {
     const remote = this.remoteMenu.get(id);
     if (!remote) return null;
 
-    const res = await fetch(remote.url);
+    if (new URL(remote.url).protocol !== 'https:') throw new Error('Remote skills require HTTPS');
+    const res = await fetch(remote.url, { redirect: 'error' });
     if (!res.ok) {
       throw new Error(`Failed to fetch skill "${id}" from ${remote.url}: ${res.status}`);
     }
