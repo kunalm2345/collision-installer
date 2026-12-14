@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -36,7 +37,7 @@ const cookieName = "__Host-collision-login"
 type request struct {
 	redirect, state, challenge string
 	browser, verifier, nonce   string
-	subject                    string
+	subject, peer              string
 	expires                    time.Time
 }
 
@@ -91,12 +92,15 @@ func (s *server) save(stage string, item request, ttl time.Duration) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
+	active := 0
 	for k, v := range s.pending {
 		if !now.Before(v.expires) {
 			delete(s.pending, k)
+		} else if v.peer == item.peer && v.subject == "" {
+			active++
 		}
 	}
-	if len(s.pending) >= 4096 {
+	if len(s.pending) >= 4096 || (item.subject == "" && active >= 64) {
 		return ""
 	}
 	key := rand.Text()
@@ -129,6 +133,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid authorization request", 400)
 		return
 	}
+	item.peer, _, _ = net.SplitHostPort(r.RemoteAddr)
 	key := s.save("consent:", item, 5*time.Minute)
 	if key == "" {
 		http.Error(w, "Login busy", 503)
