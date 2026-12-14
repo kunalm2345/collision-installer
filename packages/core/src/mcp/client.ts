@@ -64,7 +64,10 @@ export async function connectMcpServer(
     await client.connect(transport);
   }
 
-  const listed = await client.listTools();
+  const listed = await client.listTools().catch(async (error) => {
+    await client.close().catch(() => {});
+    throw error;
+  });
   const tools: ConnectedMcpTool[] = listed.tools.map((tool) => ({
     serverId: server.id,
     name: `mcp_${server.id}_${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_'),
