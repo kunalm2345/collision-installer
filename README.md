@@ -2,7 +2,9 @@
 
 A [Collision](https://github.com/kunalm2345/collision) agent that sets up branded install agents, OAuth and the Go LLM gateway.
 
-Run it inside a devtool company's repository. The interactive wizard asks for a product name, SDK package, public HTTPS gateway origin and optional MCP endpoint. It creates a new `collision/` directory and stops if the directory already exists.
+Run it inside a devtool company's repository. The wizard reads package metadata, README and MCP docs, and project MCP configs. It suggests a product name, SDK, public MCP endpoint and a gateway origin based on the project homepage. It lists Markdown skills from skills/ and common agent directories, including nested SKILL.md files. Review the selection before publishing. The CLI includes the selected Markdown only.
+
+Press Enter to confirm, E then Enter to edit or N then Enter to cancel. Supply the public HTTPS origin if the project has no homepage. It creates a new `collision/` directory and stops if the directory already exists.
 
 ## Try it from source
 
@@ -15,7 +17,7 @@ npm install --prefix dist
 node dist/bootstrap.mjs --dir /path/to/sdk
 ```
 
-Preview the task graph with `--dry-run`. For a scripted setup:
+Preview detected settings and the task graph with `--dry-run`. Use `--headless --yes` to accept the detected settings and publishable skill selection. Explicit flags override discovery. For a scripted setup with only the specified MCP endpoint and built-in skills, run
 
 ```sh
 node dist/bootstrap.mjs --headless --dir /path/to/sdk \

@@ -33,6 +33,8 @@ export interface AskUserPrompt {
   secret?: boolean;
   choices?: string[];
   defaultValue?: string;
+  review?: string[][];
+  hint?: string;
 }
 
 export type AskUserHandler = (prompt: AskUserPrompt) => Promise<string>;

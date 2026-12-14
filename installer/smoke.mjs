@@ -82,16 +82,42 @@ try {
   }
   const codex = path.join(env.CODEX_HOME, 'config.toml');
   fs.writeFileSync(codex, '# keep\n[mcp_servers.other]\ncommand = "other"\n');
-  save(path.join(vendor, 'package.json'), { name: 'vendor', private: true });
+  save(path.join(vendor, 'package.json'), { name: '@beacon/js', productName: 'Beacon', homepage: 'https://docs.example.com', private: true });
   save(path.join(app, 'package.json'), { name: 'example', dependencies: { next: '15' } });
   fs.writeFileSync(path.join(vendor, 'README.md'), 'Example SDK reference for tool test');
+  save(path.join(vendor, '.mcp.json'), {
+    mcpServers: {
+      other: { url: 'https://other.example.com/mcp' },
+      beacon: { url: 'https://example.com/mcp' },
+    },
+  });
+  const skillDir = path.join(vendor, '.agents/skills/quickstart');
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: quickstart\ndescription: Beacon setup\n---\nImport Beacon.');
+  fs.symlinkSync(path.join(vendor, 'README.md'), path.join(vendor, '.agents/skills/linked.md'));
   await packAndInstall(path.resolve('dist'), vendor);
   const bootstrap = path.join(vendor, 'node_modules/.bin/collision-installer');
   const opts = { cwd: vendor, env, timeout: 60000 };
   const flags = ['--headless', '--name', 'Beacon', '--sdk', '@beacon/js', '--gateway', 'https://install.example.com', '--mcp', 'https://example.com/mcp'];
-  await execute(bootstrap, [...flags, '--dry-run'], opts);
+  const preview = await execute(bootstrap, ['--json', '--dry-run'], opts);
+  const { plan: detected } = JSON.parse(preview.stdout.split('\n')[0]);
+  assert.equal(detected.Product, 'Beacon');
+  assert.equal(detected.SDK, '@beacon/js');
+  assert.equal(detected['MCP server'], 'https://example.com/mcp');
+  assert.equal(detected['Skills to publish'], '.agents/skills/quickstart/SKILL.md');
+  assert.equal(detected['OAuth page'], 'https://install.example.com/oauth/authorize');
+  const override = await execute(bootstrap, ['--json', '--dry-run', '--name', 'Alternate', '--mcp', ''], opts);
+  const { plan: overridden } = JSON.parse(override.stdout.split('\n')[0]);
+  assert.equal(overridden.Product, 'Alternate');
+  assert.equal(overridden['MCP server'], 'None');
+  await assert.rejects(execute(bootstrap, ['--headless'], opts), /--yes/);
   assert(!fs.existsSync(cli));
-  await execute(bootstrap, flags, opts);
+  await execute(bootstrap, ['--headless', '--yes'], opts);
+  assert.deepEqual(load(path.join(gateway, 'internal/config/branding.json')), {
+    name: 'Beacon', id: 'beacon', gateway: 'https://install.example.com',
+  });
+  assert(fs.existsSync(path.join(gateway, 'internal/login/authorize.html')));
+  assert.match(fs.readFileSync(path.join(cli, 'skills/repo-1-quickstart.md'), 'utf8'), /Import Beacon/);
   await assert.rejects(execute(bootstrap, flags, opts), /already exists/);
   await execute('go', ['build', '-o', path.join(tmp, 'gateway'), './cmd/collision-gateway'], { cwd: gateway });
   model.listen(0, '127.0.0.1');
@@ -124,6 +150,8 @@ try {
 
   const configPath = path.join(cli, 'collision.config.json');
   const config = load(configPath);
+  assert.equal(config.mcp.servers[0].url, 'https://example.com/mcp');
+  assert.equal(config.provider.gatewayUrl, 'https://install.example.com');
   assert.equal(config.auth.authorizeUrl, 'https://install.example.com/oauth/authorize');
   config.provider.gatewayUrl = env.COLLISION_GATEWAY_URL;
   config.mcp.servers[0].url = 'http://127.0.0.1:' + model.address().port + '/mcp';
@@ -138,6 +166,7 @@ try {
   const plan = await run(['--dry-run']);
   assert.match(plan.stdout, /Next.js/);
   assert.match(plan.stdout, /nextjs-setup/);
+  assert.match(plan.stdout, /repo-1-quickstart/);
   assert(!fs.existsSync(path.join(app, '.mcp.json')));
   const { stdout } = await run(['--json']);
   const events = stdout.trim().split('\n').map(line => JSON.parse(line));

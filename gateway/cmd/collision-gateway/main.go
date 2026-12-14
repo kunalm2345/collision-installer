@@ -20,7 +20,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", proxy.NewServer(cfg))
-	if cfg.Issuer != "" || cfg.PublicURL != "" || cfg.AdminAPIKey == "" {
+	if cfg.Issuer != "" || cfg.ClientID != "" || cfg.ClientSecret != "" || cfg.AdminAPIKey == "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		handler, err := login.New(ctx, cfg)
 		cancel()

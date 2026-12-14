@@ -1,6 +1,8 @@
 package config
 
 import (
+	_ "embed"
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -53,11 +55,18 @@ var defaultDisposableDomains = []string{
 	"trashmail.com",
 }
 
+//go:embed branding.json
+var branding []byte
+
 func LoadFromEnv() Config {
+	var defaults struct{ ID, Name, Gateway string }
+	if err := json.Unmarshal(branding, &defaults); err != nil {
+		panic(err)
+	}
 	cfg := Config{
-		PublicURL:              strings.TrimRight(os.Getenv("COLLISION_PUBLIC_URL"), "/"),
-		VendorID:               os.Getenv("COLLISION_VENDOR_ID"),
-		VendorName:             os.Getenv("COLLISION_VENDOR_NAME"),
+		PublicURL:              strings.TrimRight(envOr("COLLISION_PUBLIC_URL", defaults.Gateway), "/"),
+		VendorID:               envOr("COLLISION_VENDOR_ID", defaults.ID),
+		VendorName:             envOr("COLLISION_VENDOR_NAME", defaults.Name),
 		Issuer:                 os.Getenv("COLLISION_OIDC_ISSUER"),
 		ClientID:               os.Getenv("COLLISION_OIDC_CLIENT_ID"),
 		ClientSecret:           os.Getenv("COLLISION_OIDC_CLIENT_SECRET"),

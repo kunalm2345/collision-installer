@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { discover } from './discover.mjs';
 import { parseArgs } from 'node:util';
 import { createInstaller, loadConfigFile } from './runtime.mjs';
 
@@ -9,6 +10,7 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 
 function endpoint(value) {
+  if (/[\s\x00-\x1f\x7f]/.test(value)) throw new Error('Enter an HTTPS URL without spaces.');
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
     throw new Error('Use an HTTPS URL without credentials, query or fragment.');
@@ -16,26 +18,99 @@ function endpoint(value) {
   return url;
 }
 
-async function getSettings(flags, profile, ask) {
-  const field = async (key, question, defaultValue) => {
-    if (flags[key] !== undefined) return flags[key].trim();
-    if (ask) return (await ask({ question, defaultValue })).trim();
-    return defaultValue ?? '';
-  };
-  const name = await field('name', 'Product name', path.basename(profile.projectDir));
+function review(settings) {
+  const { name, sdk, mcp, gateway, skills } = settings;
+  return [
+    ['Product', name || 'Required'],
+    ['SDK', sdk || 'Required'],
+    ['MCP server', mcp || 'None'],
+    ['Skills to publish', skills.length ? skills.map(skill => skill.source).join('\n') : 'None'],
+    ['LLM gateway', gateway || 'Enter an HTTPS origin'],
+    ['OAuth page', gateway.replace(/\/$/, '') + '/oauth/authorize'],
+  ];
+}
+
+function validate(settings) {
+  const { name, sdk, gateway, mcp } = settings;
   if (!name || /[\x00-\x1f\x7f]/.test(name)) throw new Error('Enter a product name.');
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (!id || id.length > 100) throw new Error('Use a short name with letters or numbers.');
-  const sdk = await field('sdk', 'SDK package', id);
   if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i.test(sdk)) {
     throw new Error('Enter a valid SDK package name.');
   }
-  const origin = await field('gateway', 'Public gateway origin (https://…)');
-  if (!origin || endpoint(origin).pathname !== '/') throw new Error('Set --gateway to an HTTPS origin.');
-  const gateway = endpoint(origin).origin;
-  const mcp = await field('mcp', 'MCP URL (optional)');
+  if (!gateway || endpoint(gateway).pathname !== '/') throw new Error('Set the gateway to an HTTPS origin.');
   if (mcp) endpoint(mcp);
-  return { id, name, sdk, gateway, mcp };
+  return { ...settings, id, gateway: endpoint(gateway).origin };
+}
+
+function withOverrides(detected, flags) {
+  const settings = { ...detected };
+  for (const key of ['name', 'sdk', 'gateway', 'mcp']) {
+    if (flags[key] !== undefined) settings[key] = flags[key].trim();
+  }
+  return settings;
+}
+
+async function chooseSkills(ask, available, current) {
+  const review = available.map((skill, index) => [String(index + 1), skill.source]);
+  const defaultValue = current.map(skill => available.indexOf(skill) + 1).join(',') || 'none';
+  let question = 'Skills to publish (numbers, all or none)';
+  while (true) {
+    const answer = (await ask({ question, review, defaultValue })).trim().toLowerCase();
+    if (answer === 'all') return available;
+    if (answer === 'none') return [];
+    const numbers = answer.split(',').map(Number);
+    if (numbers.every(n => Number.isInteger(n) && n >= 1 && n <= available.length)) {
+      return available.filter((_, index) => numbers.includes(index + 1));
+    }
+    question = 'Use the listed numbers separated by commas, all or none';
+  }
+}
+
+async function getSettings(flags, initial, ask) {
+  const settings = { ...initial };
+  if (!ask || flags.yes) {
+    if (!flags.yes) {
+      if (!flags.name || !flags.sdk || !flags.gateway) {
+        throw new Error('Review with --dry-run and pass --yes, or provide --name, --sdk and --gateway.');
+      }
+      // Preserve the original explicit, non-interactive invocation.
+      settings.skills = [];
+      if (flags.mcp === undefined) settings.mcp = '';
+    }
+    return validate(settings);
+  }
+
+  let warning = '';
+  while (true) {
+    const action = await ask({
+      question: warning || (settings.gateway ? 'Create the CLI, gateway and OAuth page?' : 'Choose a public gateway origin to continue'),
+      review: review(settings),
+      defaultValue: 'yes',
+      hint: (settings.gateway ? 'Enter to create' : 'Enter to set origin') + ' · E to edit · N to cancel',
+    });
+    if (/^(n|no|cancel)$/i.test(action)) throw new Error('Setup cancelled before writing files.');
+    if (/^(e|edit)$/i.test(action)) {
+      settings.name = await ask({ question: 'Product name', defaultValue: settings.name });
+      settings.sdk = await ask({ question: 'SDK package', defaultValue: settings.sdk });
+      const mcp = await ask({ question: 'MCP URL (type - to skip)', defaultValue: settings.mcp });
+      settings.mcp = mcp === '-' ? '' : mcp;
+      if (initial.skills.length) settings.skills = await chooseSkills(ask, initial.skills, settings.skills);
+      settings.gateway = await ask({ question: 'Public gateway origin (HTTPS)', defaultValue: settings.gateway });
+      warning = '';
+      continue;
+    }
+    if (!/^(y|yes)$/i.test(action)) continue;
+    if (!settings.gateway) {
+      settings.gateway = await ask({ question: 'Public gateway origin (e.g. https://install.example.com)' });
+      continue;
+    }
+    try {
+      return validate(settings);
+    } catch (error) {
+      warning = error.message + ' Choose E to edit.';
+    }
+  }
 }
 
 async function generate(project, settings, guide) {
@@ -58,6 +133,9 @@ async function generate(project, settings, guide) {
     fs.cpSync(path.join(assets, 'template/skills'), path.join(cli, 'skills'), { recursive: true });
     const next = path.join(cli, 'skills/nextjs.md');
     fs.writeFileSync(next, fs.readFileSync(next, 'utf8').replaceAll('Your Product', () => name));
+    for (const skill of settings.skills) {
+      fs.writeFileSync(path.join(cli, 'skills', skill.id + '.md'), skill.content);
+    }
     const instructions = guide || 'Install ' + sdk + ' using the detected package manager. Check the SDK documentation before initializing it.';
     fs.writeFileSync(path.join(cli, 'skills/product.md'),
       '---\nid: product\ndescription: SDK installation instructions\n---\n' + instructions + '\n');
@@ -68,12 +146,13 @@ async function generate(project, settings, guide) {
         authorizeUrl: gateway + '/oauth/authorize', tokenUrl: gateway + '/oauth/token',
       },
       provider: { kind: 'gateway', gatewayUrl: gateway, model: 'openai/gpt-4.1-mini' },
-      prompts: { system: 'Use the ' + sdk + ' SDK. Load the product skill and any matching framework skill before making changes.' },
+      prompts: { system: 'Use the ' + sdk + ' SDK. Load the product skill and relevant repository and framework skills before making changes.' },
       skills: { sources: [{ type: 'local', dir: './skills' }] },
       mcp: { servers: mcp ? [{ id, name, url: mcp, transport: 'http' }] : [] },
     });
     await loadConfigFile(path.join(cli, 'collision.config.json'));
     fs.cpSync(path.join(assets, 'gateway'), path.join(stage, 'gateway'), { recursive: true });
+    writeJson(path.join(stage, 'gateway/internal/config/branding.json'), { id, name, gateway });
     fs.writeFileSync(path.join(stage, 'gateway/.env.example'), [
       'COLLISION_PUBLIC_URL=' + gateway,
       'COLLISION_VENDOR_ID=' + id,
@@ -95,6 +174,8 @@ async function generate(project, settings, guide) {
   }
   return [
     'Created collision/ for ' + name,
+    'Gateway    collision/gateway · ' + gateway,
+    'Sign in    ' + gateway + '/oauth/authorize',
     'Preview    cd collision/cli && npm install && node install.mjs --dry-run',
     'Callback   ' + gateway + '/oauth/callback',
     'Deploy     See collision/README.md',
@@ -109,18 +190,25 @@ async function main() {
     gateway: { type: 'string' },
     mcp: { type: 'string' },
     agent: { type: 'boolean' },
+    yes: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
     headless: { type: 'boolean' },
     json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('collision-installer [--dir path] [--name product] [--sdk package] [--gateway https://host] [--mcp https://host/mcp] [--agent] [--dry-run] [--headless] [--json]');
+    console.log('collision-installer [--dir path] [--name product] [--sdk package] [--gateway https://host] [--mcp https://host/mcp] [--agent] [--yes] [--dry-run] [--headless] [--json]');
     return;
   }
   const projectDir = fs.realpathSync(values.dir || '.');
   if (!fs.statSync(projectDir).isDirectory()) throw new Error('Choose a project directory.');
-  const tasks = [{ id: 'settings', label: 'Configure the installer', prompt: '' }];
+  const detected = withOverrides(discover(projectDir), values);
+  if (values['dry-run']) {
+    const plan = Object.fromEntries(review(detected));
+    if (values.json) console.log(JSON.stringify({ type: 'discovery', plan }));
+    else for (const [label, value] of Object.entries(plan)) console.log(label.padEnd(20) + value);
+  }
+  const tasks = [{ id: 'settings', label: 'Review detected settings', prompt: '' }];
   if (values.agent) tasks.push({
     id: 'guide', label: 'Draft the SDK guide with Pi', dependsOn: ['settings'],
     allowedTools: ['read', 'ls', 'find', 'grep'],
@@ -142,14 +230,11 @@ async function main() {
   const result = await installer.run({
     projectDir, headless: values.headless, json: values.json, dryRun: values['dry-run'],
     localTasks: {
-      async settings({ profile, askUser }) {
+      async settings({ askUser }) {
         if (fs.lstatSync(path.join(projectDir, 'collision'), { throwIfNoEntry: false })) {
           throw new Error('collision/ already exists. Choose a new directory or edit the existing configuration.');
         }
-        if (!askUser && (!values.name || !values.sdk || !values.gateway)) {
-          throw new Error('Headless setup requires --name, --sdk and --gateway.');
-        }
-        settings = await getSettings(values, profile, askUser);
+        settings = await getSettings(values, detected, askUser);
         return settings.name + ' SDK: ' + settings.sdk;
       },
       async generate({ priorHandoffs }) {

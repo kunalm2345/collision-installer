@@ -194,6 +194,17 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
         </Box>
       )}
 
+      {question?.prompt.review && (
+        <Box marginTop={1} flexDirection="column">
+          {question.prompt.review.map(([label, value]) => (
+            <Box key={label}>
+              <Box width={20} flexShrink={0}><Text dimColor>{label}</Text></Box>
+              <Box flexShrink={1}><Text bold={label === 'Product'}>{value}</Text></Box>
+            </Box>
+          ))}
+        </Box>
+      )}
+
       {question && (
         <Box
           marginTop={1}
@@ -213,7 +224,7 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
         </Box>
       )}
 
-      {question && <Text dimColor>Enter to continue · Ctrl+C to cancel</Text>}
+      {question && <Text dimColor>{question.prompt.hint ?? 'Enter to continue · Ctrl+C to cancel'}</Text>}
 
       {logs.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
