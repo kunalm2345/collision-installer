@@ -18,6 +18,7 @@ import { runTui } from '@collision/tui';
 
 export interface InstallerCliOptions {
   projectDir?: string;
+  customPlan?: boolean;
   localTasks?: RunCollisionOptions['localTasks'];
   headless?: boolean;
   json?: boolean;
@@ -127,6 +128,7 @@ export function createInstaller(configInput: CollisionConfigInput) {
       const runOpts: RunCollisionOptions = {
         projectDir: cliOpts.projectDir ?? process.cwd(),
         dryRun: cliOpts.dryRun,
+        customPlan: cliOpts.customPlan,
         localTasks: cliOpts.localTasks,
         gatewayUrl: cliOpts.gatewayUrl,
         gatewayToken: cliOpts.gatewayToken,

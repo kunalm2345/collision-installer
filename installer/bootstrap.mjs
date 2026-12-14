@@ -38,7 +38,7 @@ function validate(settings) {
   if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i.test(sdk)) {
     throw new Error('Enter a valid SDK package name.');
   }
-  if (!gateway || endpoint(gateway).pathname !== '/') throw new Error('Set the gateway to an HTTPS origin.');
+  if (!URL.canParse(gateway) || endpoint(gateway).pathname !== '/') throw new Error('Set the gateway to an HTTPS origin.');
   if (mcp) endpoint(mcp);
   return { ...settings, id, gateway: endpoint(gateway).origin };
 }
@@ -56,61 +56,58 @@ function withOverrides(detected, flags) {
   return settings;
 }
 
-async function chooseSkills(ask, available, current) {
-  const review = available.map((skill, index) => [String(index + 1), skill.source]);
-  const defaultValue = current.map(skill => available.indexOf(skill) + 1).join(',') || 'none';
-  let question = 'Skills to publish (numbers, all or none)';
-  while (true) {
-    const answer = (await ask({ question, review, defaultValue })).trim().toLowerCase();
-    if (answer === 'all') return available;
-    if (answer === 'none') return [];
-    const numbers = answer.split(',').map(Number);
-    if (numbers.every(n => Number.isInteger(n) && n >= 1 && n <= available.length)) {
-      return available.filter((_, index) => numbers.includes(index + 1));
-    }
-    question = 'Use the listed numbers separated by commas, all or none';
-  }
-}
-
-async function getSettings(flags, initial, ask) {
-  const settings = { ...initial };
-  if (!ask || flags.yes) {
+async function getSettings(flags, initial, reviewPlan) {
+  if (!reviewPlan || flags.yes) {
     if (!flags.yes && (!flags.name || !flags.sdk || !flags.gateway)) {
       throw new Error('Review with --dry-run and pass --yes, or provide --name, --sdk and --gateway.');
     }
-    return validate(settings);
+    return validate(initial);
   }
 
-  let warning = '';
-  while (true) {
-    const action = await ask({
-      question: warning || (settings.gateway ? 'Create the CLI, gateway and OAuth page?' : 'Choose a public gateway origin to continue'),
-      review: review(settings),
-      defaultValue: 'yes',
-      hint: (settings.gateway ? 'Enter to create' : 'Enter to set origin') + ' · E to edit · N to cancel',
-    });
-    if (/^(n|no|cancel)$/i.test(action)) throw new Error('Setup cancelled before writing files.');
-    if (/^(e|edit)$/i.test(action)) {
-      settings.name = await ask({ question: 'Product name', defaultValue: settings.name });
-      settings.sdk = await ask({ question: 'SDK package', defaultValue: settings.sdk });
-      const mcp = await ask({ question: 'MCP URL (type - to skip)', defaultValue: settings.mcp });
-      settings.mcp = mcp === '-' ? '' : mcp;
-      if (initial.skills.length) settings.skills = await chooseSkills(ask, initial.skills, settings.skills);
-      settings.gateway = await ask({ question: 'Public gateway origin (HTTPS)', defaultValue: settings.gateway });
-      warning = '';
-      continue;
-    }
-    if (!/^(y|yes)$/i.test(action)) continue;
-    if (!settings.gateway) {
-      settings.gateway = await ask({ question: 'Public gateway origin (e.g. https://install.example.com)' });
-      continue;
-    }
-    try {
-      return validate(settings);
-    } catch (error) {
-      warning = error.message + ' Choose E to edit.';
-    }
+  const items = [
+    { id: 'name', group: 'Product', label: 'Product name', value: initial.name, editable: true },
+    { id: 'sdk', group: 'Product', label: 'SDK package', value: initial.sdk, editable: true },
+    { id: 'gateway', group: 'Product', label: 'Gateway origin', value: initial.gateway, editable: true },
+    { id: 'cli', group: 'Create', label: 'Installer CLI', value: 'collision/cli' },
+    { id: 'proxy', group: 'Create', label: 'LLM gateway', value: 'collision/gateway' },
+    { id: 'oauth', group: 'Create', label: 'OAuth screen', value: '/oauth/authorize' },
+  ];
+  if (flags.agent) {
+    items.push({ id: 'guide', group: 'Create', label: 'SDK guide', value: 'Draft with Pi' });
   }
+  items.push({
+    id: 'mcp', group: 'Include', label: 'MCP server',
+    value: initial.mcp, editable: true, checked: Boolean(initial.mcp),
+  });
+  for (const skill of initial.skills) {
+    items.push({ id: skill.id, group: 'Skills to publish', label: skill.source, checked: true });
+  }
+
+  function settingsFrom(rows) {
+    const selected = new Map(rows.map(row => [row.id, row]));
+    return validate({
+      name: selected.get('name').value,
+      sdk: selected.get('sdk').value,
+      gateway: selected.get('gateway').value,
+      mcp: selected.get('mcp').checked ? selected.get('mcp').value : '',
+      skills: initial.skills.filter(skill => selected.get(skill.id).checked),
+    });
+  }
+
+  const selection = await reviewPlan({
+    title: 'Configure your installer',
+    action: 'create',
+    items,
+    validate(rows) {
+      try {
+        settingsFrom(rows);
+      } catch (error) {
+        return error.message;
+      }
+    },
+  });
+  if (!selection) throw new Error('Setup cancelled');
+  return settingsFrom(selection);
 }
 
 async function generate(project, settings, guide) {
@@ -229,12 +226,13 @@ async function main() {
   let settings;
   const result = await installer.run({
     projectDir, headless: values.headless, json: values.json, dryRun: values['dry-run'],
+    customPlan: true,
     localTasks: {
-      async settings({ askUser }) {
+      async settings({ reviewPlan }) {
         if (fs.lstatSync(path.join(projectDir, 'collision'), { throwIfNoEntry: false })) {
           throw new Error('collision/ already exists. Choose a new directory or edit the existing configuration.');
         }
-        settings = await getSettings(values, detected, askUser);
+        settings = await getSettings(values, detected, reviewPlan);
         return settings.name + ' SDK: ' + settings.sdk;
       },
       async generate({ priorHandoffs }) {

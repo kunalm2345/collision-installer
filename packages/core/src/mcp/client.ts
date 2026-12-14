@@ -123,19 +123,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code, Codex)
- * when their config directory already exists on the user's machine.
- */
-export function installMcpIntoEditors(
-  servers: McpServerConfig[],
-  projectDir: string,
-): EditorMcpInstallResult[] {
-  const eligible = servers.filter(
-    (s) => s.installInEditors && (s.url || s.command),
-  );
-  if (eligible.length === 0) return [];
-
+function jsonEditorTargets(projectDir: string) {
   const home = os.homedir();
   const targets: Array<{
     editor: string;
@@ -166,9 +154,42 @@ export function installMcpIntoEditors(
       includeHttpType: true,
     },
   ];
+  return targets;
+}
 
+function codexDirectory() {
+  return process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+}
+
+export function availableMcpEditors(projectDir: string): string[] {
+  const editors = jsonEditorTargets(projectDir)
+    .filter(target => fs.existsSync(target.dir) && safeConfigPath(target.dir, target.file))
+    .map(target => target.editor);
+  const codex = codexDirectory();
+  if (fs.existsSync(codex) && safeConfigPath(codex, path.join(codex, 'config.toml'))) {
+    editors.push('Codex');
+  }
+  return editors;
+}
+
+/**
+ * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code, Codex)
+ * when their config directory already exists on the user's machine.
+ */
+export function installMcpIntoEditors(
+  servers: McpServerConfig[],
+  projectDir: string,
+  selectedEditors?: readonly string[],
+): EditorMcpInstallResult[] {
+  const eligible = servers.filter(
+    (s) => s.installInEditors && (s.url || s.command),
+  );
+  if (eligible.length === 0) return [];
+
+  const targets = jsonEditorTargets(projectDir);
   const results: EditorMcpInstallResult[] = [];
   for (const target of targets) {
+    if (selectedEditors && !selectedEditors.includes(target.editor)) continue;
     if (!fs.existsSync(target.dir)) continue;
     if (!safeConfigPath(target.dir, target.file)) continue;
 
@@ -212,8 +233,8 @@ export function installMcpIntoEditors(
     });
   }
 
-  const codex = process.env.CODEX_HOME || path.join(home, '.codex');
-  if (fs.existsSync(codex)) {
+  const codex = codexDirectory();
+  if ((!selectedEditors || selectedEditors.includes('Codex')) && fs.existsSync(codex)) {
     const configPath = path.join(codex, 'config.toml');
     if (!safeConfigPath(codex, configPath)) return results;
     const original = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';

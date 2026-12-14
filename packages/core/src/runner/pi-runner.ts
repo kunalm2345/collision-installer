@@ -8,7 +8,7 @@ import type {
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import type { CollisionConfig, TaskDefinition } from '../config.js';
-import type { AskUserHandler, CollisionEventHandler } from '../events.js';
+import type { AskUserHandler, CollisionEventHandler, ReviewPlan } from '../events.js';
 import type { ConnectedMcpTool } from '../mcp/client.js';
 import {
   checkBashCommand,
@@ -31,6 +31,7 @@ export interface PiTaskInput {
   vault: SecretVault;
   onEvent: CollisionEventHandler;
   askUser?: AskUserHandler;
+  reviewPlan?: ReviewPlan;
   gatewayToken?: string;
   apiKey?: string;
   gatewayUrl?: string;
