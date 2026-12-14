@@ -63,7 +63,11 @@ importers:
         specifier: ^3.25.0
         version: 3.25.76
 
-  packages/detect: {}
+  packages/detect:
+    dependencies:
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
 
   packages/tui:
     dependencies:

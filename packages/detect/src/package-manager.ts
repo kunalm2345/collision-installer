@@ -1,6 +1,44 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse } from 'yaml';
 import type { Ecosystem, PackageManager } from './types.js';
+
+function nodeManager(dir: string, project: string): PackageManager | undefined {
+  const has = (name: string) => fs.existsSync(path.join(dir, name));
+  const manifest = (name: string) => {
+    try {
+      const source = fs.readFileSync(path.join(dir, name), 'utf8');
+      return name.endsWith('.yaml') ? parse(source) : JSON.parse(source);
+    } catch {
+      return undefined;
+    }
+  };
+  const pkg = has('package.json') ? manifest('package.json') : undefined;
+  const pnpm = has('pnpm-workspace.yaml');
+  if (dir !== project) {
+    const patterns = pnpm
+      ? manifest('pnpm-workspace.yaml')?.packages
+      : pkg?.workspaces?.packages ?? pkg?.workspaces;
+    if (!Array.isArray(patterns)) return;
+    const relative = path.relative(dir, project).split(path.sep).join('/');
+    let included = false;
+    for (const pattern of patterns) {
+      if (typeof pattern !== 'string') continue;
+      const glob = pattern.replace(/^!/, '').replace(/^\.\//, '').replace(/\/$/, '');
+      if (!path.matchesGlob(relative, glob)) continue;
+      if (pattern.startsWith('!')) return;
+      included = true;
+    }
+    if (!included) return;
+  }
+  if (has('pnpm-lock.yaml')) return 'pnpm';
+  if (has('bun.lockb') || has('bun.lock')) return 'bun';
+  if (has('yarn.lock')) return 'yarn';
+  if (has('package-lock.json')) return 'npm';
+  const manager = pkg?.packageManager?.split?.('@')[0];
+  if (['pnpm', 'yarn', 'bun', 'npm'].includes(manager)) return manager;
+  if (pnpm) return 'pnpm';
+}
 
 export function detectPackageManager(
   projectDir: string,
@@ -9,25 +47,13 @@ export function detectPackageManager(
   const exists = (rel: string) => fs.existsSync(path.join(projectDir, rel));
 
   if (ecosystem === 'node' || exists('package.json')) {
-    let dir = path.resolve(projectDir);
+    const project = path.resolve(projectDir);
+    let dir = project;
     while (true) {
-      const has = (name: string) => fs.existsSync(path.join(dir, name));
-      if (has('pnpm-lock.yaml')) return 'pnpm';
-      if (has('bun.lockb') || has('bun.lock')) return 'bun';
-      if (has('yarn.lock')) return 'yarn';
-      if (has('package-lock.json')) return 'npm';
-      if (has('package.json')) {
-        try {
-          const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-          const manager = pkg.packageManager?.split('@')[0];
-          if (['pnpm', 'yarn', 'bun', 'npm'].includes(manager)) return manager;
-        } catch {
-          // A malformed manifest can still be in a workspace with a lockfile.
-        }
-      }
-      if (has('pnpm-workspace.yaml')) return 'pnpm';
+      const manager = nodeManager(dir, project);
+      if (manager) return manager;
       const parent = path.dirname(dir);
-      if (has('.git') || parent === dir) break;
+      if (fs.existsSync(path.join(dir, '.git')) || parent === dir) break;
       dir = parent;
     }
     if (exists('package.json')) return 'npm';

@@ -47,6 +47,11 @@ describe('@collision/detect', () => {
     fs.mkdirSync(app, { recursive: true });
     fs.writeFileSync(path.join(app, 'package.json'), '{}');
     fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), '');
+    expect((await detectProject(app)).packageManager).toBe('npm');
+    const workspace = path.join(root, 'pnpm-workspace.yaml');
+    fs.writeFileSync(workspace, "packages: ['packages/*', '!packages/app']");
+    expect((await detectProject(app)).packageManager).toBe('npm');
+    fs.writeFileSync(workspace, "packages: ['packages/*']");
     expect((await detectProject(app)).packageManager).toBe('pnpm');
     fs.mkdirSync(path.join(app, '.git'));
     expect((await detectProject(app)).packageManager).toBe('npm');
