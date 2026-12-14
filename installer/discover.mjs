@@ -81,8 +81,8 @@ function declaredEndpoint(line) {
   const label = /^(?:[-*+]\s+)?mcp[ _-]+(?:server(?:[ _-]+(?:url|endpoint))?|url|endpoint)\s*[:=]\s*/i;
   const match = text.match(label);
   if (!match) return;
-  const value = text.slice(match[0].length);
-  const target = value.match(/^<([^>]+)>/)?.[1] ?? value.match(/^["']?([^\s"']+)/)?.[1];
+  const value = text.slice(match[0].length).replace(/^["']/, '');
+  const target = value.match(/^<([^>]+)>/)?.[1] ?? value.match(/^([^\s"']+)/)?.[1];
   return https(target);
 }
 
