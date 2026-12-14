@@ -258,6 +258,7 @@ function upsertEnvFile(
   envFileName: string,
   entries: Record<string, string>,
   vault: SecretVault,
+  python: boolean,
 ): string[] {
   const safeName = path.basename(envFileName);
   if (!safeName.startsWith('.env')) {
@@ -278,7 +279,9 @@ function upsertEnvFile(
     if (/[\r\n]/.test(resolved)) throw new Error('Multiline environment values require manual setup');
     let value = resolved;
     if (/[#\s'"]/.test(value)) {
-      if (!value.includes("'")) value = "'" + value + "'";
+      if (python) {
+        value = "'" + value.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
+      } else if (!value.includes("'")) value = "'" + value + "'";
       else if (!value.includes('"') && !value.includes('\\')) value = '"' + value + '"';
       else throw new Error('Mixed quotes in environment values require manual setup');
     }
@@ -465,7 +468,7 @@ export async function runTaskWithPi(input: PiTaskInput): Promise<string> {
       }),
       async execute(_id, rawParams) {
         const params = rawParams as { file: string; values: Record<string, string> };
-        const keys = upsertEnvFile(profile.projectDir, params.file, params.values, vault);
+        const keys = upsertEnvFile(profile.projectDir, params.file, params.values, vault, profile.ecosystem === 'python');
         return {
           content: [
             {
