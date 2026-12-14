@@ -8,7 +8,7 @@ function nodeManager(dir: string, project: string): PackageManager | undefined {
   const manifest = (name: string) => {
     try {
       const source = fs.readFileSync(path.join(dir, name), 'utf8');
-      return name.endsWith('.yaml') ? parse(source) : JSON.parse(source);
+      return name.endsWith('.yaml') ? (parse(source) ?? {}) : JSON.parse(source);
     } catch {
       return undefined;
     }
@@ -16,9 +16,13 @@ function nodeManager(dir: string, project: string): PackageManager | undefined {
   const pkg = has('package.json') ? manifest('package.json') : undefined;
   const pnpm = has('pnpm-workspace.yaml');
   if (dir !== project) {
-    const patterns = pnpm
-      ? manifest('pnpm-workspace.yaml')?.packages
-      : pkg?.workspaces?.packages ?? pkg?.workspaces;
+    let patterns = pkg?.workspaces?.packages ?? pkg?.workspaces;
+    if (pnpm) {
+      const workspace = manifest('pnpm-workspace.yaml');
+      if (!workspace || typeof workspace !== 'object') return;
+      // pnpm includes nested packages by default when only settings are specified.
+      patterns = workspace.packages ?? ['**'];
+    }
     if (!Array.isArray(patterns)) return;
     const relative = path.relative(dir, project).split(path.sep).join('/');
     let included = false;

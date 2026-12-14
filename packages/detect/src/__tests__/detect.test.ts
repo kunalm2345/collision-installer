@@ -49,6 +49,8 @@ describe('@collision/detect', () => {
     fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), '');
     expect((await detectProject(app)).packageManager).toBe('npm');
     const workspace = path.join(root, 'pnpm-workspace.yaml');
+    fs.writeFileSync(workspace, 'autoInstallPeers: true');
+    expect((await detectProject(app)).packageManager).toBe('pnpm');
     fs.writeFileSync(workspace, "packages: ['packages/*', '!packages/app']");
     expect((await detectProject(app)).packageManager).toBe('npm');
     fs.writeFileSync(workspace, "packages: ['packages/*']");
