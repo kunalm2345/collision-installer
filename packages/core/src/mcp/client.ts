@@ -181,11 +181,11 @@ export function installMcpIntoEditors(
       throw new Error('Invalid MCP settings in ' + target.file);
     }
     const bucket =
-      (current[target.key] as Record<string, unknown> | undefined) ?? {};
+      Object.assign(Object.create(null), current[target.key]);
     let changed = false;
 
     for (const s of eligible) {
-      if (!bucket[s.id]) {
+      if (!Object.hasOwn(bucket, s.id)) {
         if (s.transport === 'stdio' && s.command) {
           bucket[s.id] = { command: s.command, args: s.args ?? [] };
         } else if (s.url) {
