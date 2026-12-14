@@ -19,6 +19,8 @@ import { runTaskWithPi } from './pi-runner.js';
 
 export interface RunCollisionOptions {
   projectDir?: string;
+  /** Local steps run in the same graph as Pi, with the same events and handoffs. */
+  localTasks?: Record<string, typeof runTaskWithPi>;
   gatewayToken?: string;
   gatewayUrl?: string;
   apiKey?: string;
@@ -117,7 +119,9 @@ export async function runCollision(
           options.oauthOptions?.onAuthUrl?.(url);
         },
       });
-      oauthAccessToken = oauthResult.accessToken;
+      if (oauthResult.accessToken !== oauthResult.gatewayToken) {
+        oauthAccessToken = oauthResult.accessToken;
+      }
       effectiveGatewayToken = oauthResult.gatewayToken ?? effectiveGatewayToken;
     }
 
@@ -132,7 +136,7 @@ export async function runCollision(
           const mcpToken =
             options.mcpTokens?.[server.id] ??
             (server.auth === 'bearer'
-              ? oauthAccessToken ?? effectiveGatewayToken
+              ? oauthAccessToken
               : undefined);
           const conn = await connectMcpServer(server, mcpToken);
           connectedMcp.push(conn);
@@ -186,7 +190,10 @@ export async function runCollision(
         wave.map(async (task) => {
           emit({ type: 'task_start', taskId: task.id, label: task.label });
           try {
-            const summary = await runTaskWithPi({
+            const execute = options.localTasks && Object.hasOwn(options.localTasks, task.id)
+              ? options.localTasks[task.id]
+              : runTaskWithPi;
+            const summary = await execute({
               config,
               profile,
               task,

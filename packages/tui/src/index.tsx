@@ -158,7 +158,7 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
     <Box flexDirection="column" padding={1}>
       <Box borderStyle="round" borderColor="cyan" paddingX={1} flexDirection="column">
         <Text bold color="cyan">
-          {config.vendor.name} Installer · powered by Collision
+          {config.vendor.name} Installer{config.vendor.id === 'collision' ? '' : ' · powered by Collision'}
         </Text>
         <Text dimColor>{config.vendor.tagline ?? phase}</Text>
       </Box>
@@ -203,13 +203,17 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
           flexDirection="column"
         >
           <Text bold color="yellow">
-            Input needed: {question.prompt.question}
+            {question.prompt.question}
           </Text>
           <Text>
             &gt; {question.prompt.secret ? '*'.repeat(draft.length) : draft}
+            {!draft && <Text dimColor>{question.prompt.defaultValue}</Text>}
+            <Text color="yellow">▏</Text>
           </Text>
         </Box>
       )}
+
+      {question && <Text dimColor>Enter to continue · Ctrl+C to cancel</Text>}
 
       {logs.length > 0 && (
         <Box flexDirection="column" marginTop={1}>

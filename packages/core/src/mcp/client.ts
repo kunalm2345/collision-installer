@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { parse, stringify } from 'smol-toml';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -96,8 +97,12 @@ export interface EditorMcpInstallResult {
   updated: boolean;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
- * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code)
+ * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code, Codex)
  * when their config directory already exists on the user's machine.
  */
 export function installMcpIntoEditors(
@@ -152,10 +157,13 @@ export function installMcpIntoEditors(
           unknown
         >;
       } catch {
-        current = {};
+        throw new Error('Cannot merge invalid JSON in ' + target.file);
       }
     }
 
+    if (!isRecord(current) || (target.key in current && !isRecord(current[target.key]))) {
+      throw new Error('Invalid MCP settings in ' + target.file);
+    }
     const bucket =
       (current[target.key] as Record<string, unknown> | undefined) ?? {};
     let changed = false;
@@ -185,5 +193,28 @@ export function installMcpIntoEditors(
     });
   }
 
+  const codex = process.env.CODEX_HOME || path.join(home, '.codex');
+  if (fs.existsSync(codex)) {
+    const configPath = path.join(codex, 'config.toml');
+    const original = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+    const existing = parse(original).mcp_servers ?? {};
+    if (!isRecord(existing)) throw new Error('Invalid mcp_servers in ' + configPath);
+    const additions = new Map<string, object>();
+    for (const server of eligible) {
+      if (Object.hasOwn(existing, server.id)) continue;
+      additions.set(server.id, server.transport === 'http'
+        ? { url: server.url }
+        : { command: server.command, args: server.args ?? [] });
+    }
+    if (additions.size) {
+      // Append only child tables so existing [mcp_servers] and comments survive.
+      const tables = stringify({ mcp_servers: Object.fromEntries(additions) })
+        .replace(/^\[mcp_servers\]\s*/, '');
+      const merged = original + '\n' + tables + '\n';
+      parse(merged);
+      fs.writeFileSync(configPath, merged, { mode: 0o600 });
+    }
+    results.push({ editor: 'Codex', configPath, updated: additions.size > 0 });
+  }
   return results;
 }

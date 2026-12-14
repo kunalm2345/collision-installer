@@ -19,6 +19,11 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: gateway/go.sum
+      - run: node installer/smoke.mjs
 
   gateway:
     runs-on: ubuntu-latest

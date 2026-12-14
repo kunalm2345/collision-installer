@@ -1,20 +1,5 @@
-# Collision Vendor Template
+# Collision skills
 
-Copy this folder to create an install agent for your own developer tool.
+The bootstrapper copies skills/ into each generated CLI. Add Markdown files with id, description and optional framework, variant or ecosystem frontmatter. The generated collision.config.json points to this directory relative to the installed CLI.
 
-## Quick start (dry run)
-
-```bash
-npx collision run --config ./collision.config.json --dir /path/to/target-repo --dry-run
-```
-
-## Quick start (BYOK)
-
-```bash
-export OPENAI_API_KEY="sk-..." # or ANTHROPIC_API_KEY / OPENROUTER_API_KEY
-npx collision run --config ./collision.config.json --dir /path/to/target-repo
-```
-
-## Branded CLI (`npx @your-org/install`)
-
-Use `installer.ts` as the entry point for your own npm package and point `provider.kind` to `"gateway"` once you deploy `gateway/`.
+Use the root README to generate an installer in a sample SDK repository.

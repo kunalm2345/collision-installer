@@ -42,7 +42,9 @@ func NewServer(cfg config.Config) *Server {
 	}
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
-	s.mux.HandleFunc("POST /v1/tokens", s.handleMintToken)
+	if cfg.AdminAPIKey != "" {
+		s.mux.HandleFunc("POST /v1/tokens", s.handleMintToken)
+	}
 	s.mux.HandleFunc("POST /v1/messages", s.handleProxy("anthropic"))
 	s.mux.HandleFunc("POST /v1/responses", s.handleProxy("openai"))
 	s.mux.HandleFunc("POST /v1/chat/completions", s.handleProxy("auto"))
@@ -74,11 +76,9 @@ type mintTokenRequest struct {
 }
 
 func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.AdminAPIKey != "" {
-		if bearerToken(r) != s.cfg.AdminAPIKey {
-			writeError(w, http.StatusUnauthorized, "invalid admin key")
-			return
-		}
+	if bearerToken(r) != s.cfg.AdminAPIKey {
+		writeError(w, http.StatusUnauthorized, "invalid admin key")
+		return
 	}
 
 	var req mintTokenRequest
