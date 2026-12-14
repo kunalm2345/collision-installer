@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { discover } from './discover.mjs';
 import { parseArgs } from 'node:util';
-import { createInstaller, loadConfigFile } from './runtime.mjs';
+import { createInstaller, isHeadless, loadConfigFile } from './runtime.mjs';
 
 const assets = import.meta.dirname;
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -48,6 +48,11 @@ function withOverrides(detected, flags) {
   for (const key of ['name', 'sdk', 'gateway', 'mcp']) {
     if (flags[key] !== undefined) settings[key] = flags[key].trim();
   }
+  // A complete scripted invocation opts into discovered extras only with --yes.
+  if (isHeadless(flags) && !flags.yes && flags.name && flags.sdk && flags.gateway) {
+    settings.skills = [];
+    if (flags.mcp === undefined) settings.mcp = '';
+  }
   return settings;
 }
 
@@ -70,13 +75,8 @@ async function chooseSkills(ask, available, current) {
 async function getSettings(flags, initial, ask) {
   const settings = { ...initial };
   if (!ask || flags.yes) {
-    if (!flags.yes) {
-      if (!flags.name || !flags.sdk || !flags.gateway) {
-        throw new Error('Review with --dry-run and pass --yes, or provide --name, --sdk and --gateway.');
-      }
-      // Preserve the original explicit, non-interactive invocation.
-      settings.skills = [];
-      if (flags.mcp === undefined) settings.mcp = '';
+    if (!flags.yes && (!flags.name || !flags.sdk || !flags.gateway)) {
+      throw new Error('Review with --dry-run and pass --yes, or provide --name, --sdk and --gateway.');
     }
     return validate(settings);
   }

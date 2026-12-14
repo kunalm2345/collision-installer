@@ -98,7 +98,8 @@ try {
   await packAndInstall(path.resolve('dist'), vendor);
   const bootstrap = path.join(vendor, 'node_modules/.bin/collision-installer');
   const opts = { cwd: vendor, env, timeout: 60000 };
-  const flags = ['--headless', '--name', 'Beacon', '--sdk', '@beacon/js', '--gateway', 'https://install.example.com', '--mcp', 'https://example.com/mcp'];
+  const explicit = ['--headless', '--name', 'Beacon', '--sdk', '@beacon/js', '--gateway', 'https://install.example.com'];
+  const flags = [...explicit, '--mcp', 'https://example.com/mcp'];
   const docs = path.join(tmp, 'docs-only');
   fs.mkdirSync(docs);
   async function previewMcp(readme) {
@@ -115,6 +116,10 @@ try {
     },
   });
   assert.equal(await previewMcp('MCP server URL: https://beacon.example/mcp'), 'None');
+  const scripted = await execute(bootstrap, [...explicit, '--json', '--dry-run'], opts);
+  const scriptedPlan = JSON.parse(scripted.stdout.split('\n')[0]).plan;
+  assert.equal(scriptedPlan['Skills to publish'], 'None');
+  assert.equal(scriptedPlan['MCP server'], 'None');
   const preview = await execute(bootstrap, ['--json', '--dry-run'], opts);
   const { plan: detected } = JSON.parse(preview.stdout.split('\n')[0]);
   assert.equal(detected.Product, 'Beacon');

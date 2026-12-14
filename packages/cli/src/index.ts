@@ -29,6 +29,10 @@ export interface InstallerCliOptions {
   oauthOptions?: OAuthPkceLoginOptions;
 }
 
+export function isHeadless(options: InstallerCliOptions): boolean {
+  return Boolean(options.headless || options.json || !process.stdout.isTTY || process.env.CI === 'true');
+}
+
 export async function runHeadless(
   config: CollisionConfig,
   options: RunCollisionOptions & { json?: boolean } = {},
@@ -87,11 +91,7 @@ export function createInstaller(configInput: CollisionConfigInput) {
   return {
     config,
     async run(cliOpts: InstallerCliOptions = {}): Promise<RunCollisionResult> {
-      const useHeadless =
-        cliOpts.headless ||
-        cliOpts.json ||
-        !process.stdout.isTTY ||
-        process.env.CI === 'true';
+      const useHeadless = isHeadless(cliOpts);
 
       const isRemoteSession = Boolean(
         process.env.SSH_CONNECTION || process.env.SSH_CLIENT || process.env.SSH_TTY,
